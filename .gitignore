@@ -1,0 +1,17 @@
+# Compiled binaries
+kubediff
+kubediff-*
+
+# Snapshot output — data belongs in a snapshots/ dir or cache, not in git
+snap-*.json
+snap-*.md
+
+# Go build/test artifacts
+*.test
+*.out
+coverage.*
+
+# Editor/system noise
+.DS_Store
+*.swp
+.idea/
