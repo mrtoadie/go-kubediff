@@ -12,10 +12,12 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 
+	"go-kubediff/internal/diff"
 	"go-kubediff/internal/kube"
 	"go-kubediff/internal/snapshot"
 )
@@ -65,7 +67,13 @@ func main() {
 		}
 
 	case "diff":
-		fmt.Printf("%scoming in block 2%s\n", colDim, colReset)
+		fs := flag.NewFlagSet("diff", flag.ExitOnError)
+		mdFlag := fs.Bool("md", false, "render as markdown instead of terminal colors")
+		fs.Parse(os.Args[2:])
+		if err := runDiff(fs.Args(), *mdFlag); err != nil {
+			fmt.Fprintf(os.Stderr, "%serror:%s %v\n", colRed, colReset, err)
+			os.Exit(1)
+		}
 
 	default:
 		fmt.Fprint(os.Stderr, usage)
@@ -136,4 +144,83 @@ func runSnapshot(args []string, kindsFlag, outFlag string) error {
 	fmt.Printf("%s%d objects captured%s\n", colGreen, total, colReset)
 	fmt.Printf("%swritten:%s %s + %s\n", colDim, colReset, jsonPath, mdPath)
 	return nil
+}
+
+// runDiff compares two snapshots. With no arguments it picks the two
+// newest snapshots in the current directory ("diff what changed last").
+func runDiff(args []string, asMarkdown bool) error {
+	var oldPath, newPath string
+
+	switch len(args) {
+	case 2:
+		oldPath, newPath = args[0], args[1]
+	case 0:
+		files, err := latestSnapshots(".", 2)
+		if err != nil {
+			return fmt.Errorf("no explicit paths given: %w", err)
+		}
+		oldPath, newPath = files[0], files[1]
+	default:
+		return fmt.Errorf("diff takes exactly two snapshot files (or none for latest two)")
+	}
+
+	oldSnap, err := snapshot.Load(oldPath)
+	if err != nil {
+		return err
+	}
+	newSnap, err := snapshot.Load(newPath)
+	if err != nil {
+		return err
+	}
+
+	report := diff.Diff(oldSnap, newSnap)
+
+	if asMarkdown {
+		fmt.Print(report.RenderMarkdown())
+	} else {
+		fmt.Print(report.RenderTerminal())
+	}
+
+	// Exit code 1 on changes: cron- and CI-friendly, clustercheck pattern.
+	if report.HasChanges() {
+		os.Exit(1)
+	}
+	return nil
+}
+
+// latestSnapshots returns the n newest snap-*.json files in dir,
+// newest first. Snapshots share a timestamped stem, so lexical
+// ordering equals chronological ordering.
+func latestSnapshots(dir string, n int) ([]string, error) {
+	matches, err := filepath.Glob(filepath.Join(dir, "snap-*.json"))
+	if err != nil {
+		return nil, err
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(matches)))
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("no snapshots found in %s", dir)
+	}
+
+	// Reference context: whatever the newest snapshot carries.
+	refSnap, err := snapshot.Load(matches[0])
+	if err != nil {
+		return nil, fmt.Errorf("newest snapshot unreadable: %w", err)
+	}
+
+	same := make([]string, 0, len(matches))
+	for _, m := range matches {
+		s, err := snapshot.Load(m)
+		if err != nil {
+			continue // unreadable snapshots are skipped, not fatal
+		}
+		if s.Context == refSnap.Context {
+			same = append(same, m)
+		}
+	}
+	if len(same) < n {
+		return nil, fmt.Errorf(
+			"found %d snapshot(s) for context %q in %s, need %d",
+			len(same), refSnap.Context, dir, n)
+	}
+	return same[:n], nil
 }

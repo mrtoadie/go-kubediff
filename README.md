@@ -111,6 +111,18 @@ different clusters can live side by side in one directory.
   namespace/name — snapshots diff cleanly and reports read the same
   way every time.
 
+## 🛡️ Data Handling & Cluster Safety
+
+Everything stays on your machine:
+
+- **Read-only by design** — go-kubediff talks to the Kubernetes API
+  with `get`/`list` requests only. It never creates, patches or deletes
+  any resource.
+- **Local storage only** — snapshots are written to your working
+  directory as `JSON` and `Markdown`. Nothing is sent anywhere: no
+  telemetry, no analytics, no phone-home, no cloud. The only network
+  traffic is the conversation with your kube-apiserver.
+
 ## Roadmap
 
 - [x] Snapshot capture with normalization (JSON + Markdown)
