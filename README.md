@@ -126,7 +126,7 @@ Everything stays on your machine:
 ## Roadmap
 
 - [x] Snapshot capture with normalization (JSON + Markdown)
-- [ ] `kubediff diff <old.json> <new.json>` — field-precise diff with
+- [x] `kubediff diff <old.json> <new.json>` — field-precise diff with
       added/removed/changed per kind
 - [ ] `-md` diff rendering for wikis and incident logs
 - [ ] Release workflow (linux/amd64 + arm64) and AUR package

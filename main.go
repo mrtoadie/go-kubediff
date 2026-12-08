@@ -159,7 +159,7 @@ func runDiff(args []string, asMarkdown bool) error {
 		if err != nil {
 			return fmt.Errorf("no explicit paths given: %w", err)
 		}
-		oldPath, newPath = files[0], files[1]
+		oldPath, newPath = files[1], files[0] // [0] = newest, [1] = previous
 	default:
 		return fmt.Errorf("diff takes exactly two snapshot files (or none for latest two)")
 	}
@@ -188,18 +188,19 @@ func runDiff(args []string, asMarkdown bool) error {
 	return nil
 }
 
-// latestSnapshots returns the n newest snap-*.json files in dir,
-// newest first. Snapshots share a timestamped stem, so lexical
-// ordering equals chronological ordering.
+// latestSnapshots returns the n newest snapshots in dir that share the
+// SAME cluster context as the newest one. A bare `kubediff diff` must
+// never silently compare minikube against winterfell — mixing contexts
+// is allowed in the directory, but the auto-selection stays consistent.
 func latestSnapshots(dir string, n int) ([]string, error) {
 	matches, err := filepath.Glob(filepath.Join(dir, "snap-*.json"))
 	if err != nil {
 		return nil, err
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(matches)))
 	if len(matches) == 0 {
 		return nil, fmt.Errorf("no snapshots found in %s", dir)
 	}
+	sort.Sort(sort.Reverse(sort.StringSlice(matches)))
 
 	// Reference context: whatever the newest snapshot carries.
 	refSnap, err := snapshot.Load(matches[0])
