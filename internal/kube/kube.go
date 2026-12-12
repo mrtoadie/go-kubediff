@@ -107,10 +107,17 @@ func (c *Collector) Context() string {
 	return c.context
 }
 
-// Collect lists every kind across all namespaces and returns the raw
-// unstructured objects, keyed by kind name. Objects returned by the
-// dynamic client are decoded deep copies — callers may mutate them.
-func (c *Collector) Collect(ctx context.Context, kinds []Kind) (map[string][]map[string]interface{}, error) {
+// Collect lists every kind across all namespaces, dropping objects whose
+// namespace matches the exclude list. Objects returned by the dynamic
+// client are decoded deep copies — callers may mutate them.
+func (c *Collector) Collect(ctx context.Context, kinds []Kind, excludeNamespaces []string) (map[string][]map[string]interface{}, error) {
+	excludes := make(map[string]struct{}, len(excludeNamespaces))
+	for _, ns := range excludeNamespaces {
+		if ns = strings.TrimSpace(ns); ns != "" {
+			excludes[ns] = struct{}{}
+		}
+	}
+
 	resources := make(map[string][]map[string]interface{}, len(kinds))
 
 	for _, kind := range kinds {
@@ -121,10 +128,28 @@ func (c *Collector) Collect(ctx context.Context, kinds []Kind) (map[string][]map
 
 		objs := make([]map[string]interface{}, 0, len(list.Items))
 		for i := range list.Items {
-			objs = append(objs, list.Items[i].Object)
+			obj := list.Items[i].Object
+			if isExcluded(obj, excludes) {
+				continue
+			}
+			objs = append(objs, obj)
 		}
 		resources[kind.Name] = objs
 	}
 
 	return resources, nil
+}
+
+// isExcluded checks an object's metadata.namespace against the set.
+func isExcluded(obj map[string]interface{}, excludes map[string]struct{}) bool {
+	if len(excludes) == 0 {
+		return false
+	}
+	meta, ok := obj["metadata"].(map[string]interface{})
+	if !ok {
+		return false
+	}
+	ns, _ := meta["namespace"].(string)
+	_, excluded := excludes[ns]
+	return excluded
 }

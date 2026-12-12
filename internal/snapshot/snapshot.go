@@ -23,6 +23,7 @@ type Snapshot struct {
 	TakenAt   time.Time                 `json:"taken_at"`
 	Context   string                    `json:"context"`
 	Resources map[string][]ObjectDigest `json:"resources"`
+	Excluded  []string                  `json:"excluded_namesoaces,omitempty"`
 }
 
 // ObjectDigest is one normalized resource: identity fields lifted to
@@ -99,10 +100,11 @@ func BaseName(context string, takenAt time.Time) string {
 
 // New builds a snapshot from freshly collected, not-yet-normalized
 // objects and applies Normalize to every one of them.
-func New(context string, resources map[string][]map[string]interface{}) *Snapshot {
+func New(context string, excluded []string, resources map[string][]map[string]interface{}) *Snapshot {
 	out := &Snapshot{
 		TakenAt:   time.Now(),
 		Context:   context,
+		Excluded:  excluded,
 		Resources: make(map[string][]ObjectDigest, len(resources)),
 	}
 	for kind, objs := range resources {

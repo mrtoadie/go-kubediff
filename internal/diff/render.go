@@ -5,7 +5,9 @@ package diff
 
 import (
 	"fmt"
+	"io"
 	"strings"
+	"text/tabwriter"
 )
 
 // ANSI color codes, family style (see kubecontext, go-clustercheck).
@@ -20,51 +22,61 @@ const (
 
 // RenderTerminal renders the report for interactive use.
 func (r Report) RenderTerminal() string {
-	var b strings.Builder
+	var buf strings.Builder
 
 	if r.ContextMismatch() {
-		fmt.Fprintf(&b, "%s%sWARNING:%s comparing context %q against %q\n",
+		fmt.Fprintf(&buf, "%s%sWARNING:%s comparing context %q against %q\n",
 			colBold, colRed, colReset, r.OldContext, r.NewContext)
 	}
 
-	fmt.Fprintf(&b, "%s%sdiff %s -> %s%s\n",
+	fmt.Fprintf(&buf, "%s%sdiff %s -> %s%s\n",
 		colBold, colBlue, r.OldAt, r.NewAt, colReset)
 
 	if !r.HasChanges() {
-		fmt.Fprintf(&b, "%sno changes — clusters are identical%s\n",
+		fmt.Fprintf(&buf, "%sno changes — clusters are identical%s\n",
 			colGreen, colReset)
-		return b.String()
+		return buf.String()
 	}
+
+	// tabwriter aligns every object row into columns: symbol, id,
+	// field change. Cells are separated with \t, padded by the writer.
+	tw := tabwriter.NewWriter(&buf, 2, 4, 1, ' ', 0)
 
 	for _, kind := range r.Kinds {
 		if !kind.HasChanges() {
 			continue
 		}
-		fmt.Fprintf(&b, "\n%s%s%s (%s%d changes%s)\n",
+		// Kind headers live OUTSIDE the tabwriter: their bold line
+		// should not participate in column alignment.
+		tw.Flush()
+		fmt.Fprintf(&buf, "\n%s%s%s (%s%d changes%s)\n",
 			colBold, kind.Kind, colReset,
 			colDim, countKind(kind), colReset)
 
 		for _, id := range kind.Added {
-			fmt.Fprintf(&b, "  %s+ %s%s\n", colGreen, id, colReset)
+			fmt.Fprintf(tw, "  %s+\t%s\t%s\n", colGreen, id, colReset)
 		}
 		for _, id := range kind.Removed {
-			fmt.Fprintf(&b, "  %s- %s%s\n", colRed, id, colReset)
+			fmt.Fprintf(tw, "  %s-\t%s\t%s\n", colRed, id, colReset)
 		}
 		for _, obj := range kind.Changed {
-			fmt.Fprintf(&b, "  %s~ %s%s\n", colBlue, obj.ID(), colReset)
+			fmt.Fprintf(tw, "  %s~\t%s\t%s\n", colBlue, obj.ID(), colReset)
 			for _, f := range obj.Fields {
-				fmt.Fprintf(&b, "      %s%s%s\n", colDim, f.String(), colReset)
+				fmt.Fprintf(tw, "  \t\t%s%s%s\n", colDim, f.String(), colReset)
 			}
 		}
+		tw.Flush()
 	}
 
-	fmt.Fprintf(&b, "\n%s%d changes: %s%s\n",
+	fmt.Fprintf(&buf, "\n%s%d changes: %s%s\n",
 		colBold, totalChanges(r), r.SummaryLine(), colReset)
-	return b.String()
+	return buf.String()
 }
 
 // RenderMarkdown renders the same report as a wikis/obsidian-friendly
 // document. Colors become symbols, structure becomes headings/lists.
+// (Markdown output has no use for tabwriter — it aligns in <pre> or
+// nowhere; the list structure already carries the grouping.)
 func (r Report) RenderMarkdown() string {
 	var b strings.Builder
 
@@ -106,7 +118,7 @@ func (r Report) RenderMarkdown() string {
 		if len(kind.Changed) > 0 {
 			fmt.Fprintf(&b, "**Modified**\n\n")
 			for _, obj := range kind.Changed {
-				fmt.Fprintf(&b, "- `%s`\n", obj.ID())
+				fmt.Fprintf(&b, "- `%s` (%d fields)\n", obj.ID(), len(obj.Fields))
 				for _, f := range obj.Fields {
 					fmt.Fprintf(&b, "  - `%s`\n", f.String())
 				}
@@ -131,3 +143,6 @@ func totalChanges(r Report) int {
 	}
 	return n
 }
+
+// _ silences the unused-import check if io ever becomes unnecessary.
+var _ io.Writer = (*strings.Builder)(nil)
