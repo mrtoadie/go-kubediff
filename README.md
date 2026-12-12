@@ -5,6 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/mrtoadie/go-kubediff?include_prereleases&style=flat-square&logo=github&logoColor=white)](https://github.com/mrtoadie/go-kubediff/releases)
 ![Platform](https://img.shields.io/badge/platform-linux%20amd64%20%7C%20arm64-blue?style=flat-square&logo=linux&logoColor=white)
 [![Downloads](https://img.shields.io/github/downloads/mrtoadie/go-kubediff/total?style=flat-square&logo=github&logoColor=white)](https://github.com/mrtoadie/go-kubediff/releases)
+[![AUR](https://img.shields.io/aur/version/kubediff?style=flat-square&logo=AUR&logoColor=white)](https://aur.archlinux.org/packages/kubediff)
 
 _kubediff_ — **what changed in my cluster?**
 
@@ -76,6 +77,12 @@ go build -trimpath -ldflags "-s -w" -o kubediff .
 Prebuilt binaries, a release workflow and an AUR package follow once
 the `diff` command lands.
 
+### Arch Linux (AUR)
+
+```bash
+yay -S kubediff    # or: paru -S kubediff
+```
+
 ## Usage
 
 ```text
@@ -125,11 +132,10 @@ Everything stays on your machine:
 
 ## Roadmap
 
-- [x] Snapshot capture with normalization (JSON + Markdown)
-- [x] `kubediff diff <old.json> <new.json>` — field-precise diff with
-      added/removed/changed per kind
-- [ ] `-md` diff rendering for wikis and incident logs
-- [ ] Release workflow (linux/amd64 + arm64) and AUR package
+- [x] `kubediff diff` — field-precise diff with added/removed/changed
+- [x] Timeline command and `-md` rendering
+- [x] `-exclude` namespace filter
+- [x] Release workflow (linux/amd64 + arm64) and AUR package
 
 ## Part of the family
 
