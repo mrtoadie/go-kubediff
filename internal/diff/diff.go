@@ -131,14 +131,21 @@ func (f Filter) allowsKind(kind string) bool {
 	return false
 }
 
-// filterDigests keeps only objects in the allowed namespaces.
-func filterDigests(digests []snapshot.ObjectDigest, f Filter) []snapshot.ObjectDigest {
+// filterDigests keeps only objects in the allowed namespaces. A
+// cluster-scoped namespace object passes when its own name is in the
+// filter, so `diff -namespace test3` also reports the namespace itself
+// being added or removed.
+func filterDigests(kind string, digests []snapshot.ObjectDigest, f Filter) []snapshot.ObjectDigest {
 	if len(f.Namespaces) == 0 {
 		return digests
 	}
 	out := make([]snapshot.ObjectDigest, 0, len(digests))
 	for _, d := range digests {
 		if f.allows(d.Namespace) {
+			out = append(out, d)
+			continue
+		}
+		if kind == "namespaces" && d.Namespace == "" && f.allows(d.Name) {
 			out = append(out, d)
 		}
 	}
@@ -177,8 +184,8 @@ func Diff(old, new *snapshot.Snapshot, filter Filter) *Report {
 	for _, kind := range kinds {
 		result := KindResult{Kind: kind}
 
-		oldObjs := indexBy(filterDigests(old.Resources[kind], filter))
-		newObjs := indexBy(filterDigests(new.Resources[kind], filter))
+		oldObjs := indexBy(filterDigests(kind, old.Resources[kind], filter))
+		newObjs := indexBy(filterDigests(kind, new.Resources[kind], filter))
 
 		// Removed: in old, gone in new.
 		for id, obj := range oldObjs {
