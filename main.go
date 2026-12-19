@@ -49,6 +49,8 @@ usage:
 
 snapshot:
   -kinds deployments,services     comma list; default: all supported
+  -exclude kube-system,kube-public comma list of namespaces to skip;
+                                    recorded in the snapshot header
   -out file                       custom output path (default: cwd,
                                   snap-<context>-<timestamp>.json/.md)
 
@@ -62,11 +64,12 @@ timeline:
   -last 10                        how many snapshots to include
 
 daily driver:
-  kubediff snapshot        # e.g. via cron or systemd timer
+  kubediff snapshot -exclude kube-system   # e.g. via cron or systemd timer
   kubediff diff            # in the morning: what happened overnight?
 
 examples:
   kubediff snapshot -kinds deployments,services
+  kubediff snapshot -exclude kube-system,kube-public,kube-node-lease
   kubediff diff snap-minikube-old.json snap-minikube-new.json
   kubediff diff -md > report.md
   kubediff timeline -last 5
