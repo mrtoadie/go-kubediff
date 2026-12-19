@@ -130,6 +130,13 @@ func (r Report) RenderMarkdown() string {
 	return b.String()
 }
 
+func plural(n int, word string) string {
+	if n == 1 {
+		return fmt.Sprintf("%d %s", n, word)
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}
+
 // countKind aggregates one kind's change count for headers.
 func countKind(k KindResult) int {
 	return len(k.Added) + len(k.Removed) + len(k.Changed)

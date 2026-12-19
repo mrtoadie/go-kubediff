@@ -59,6 +59,8 @@ diff:
   cluster context in the current directory ("diff what changed last").
   with two files: compares old against new, field by field.
   -md                             render as markdown instead of terminal
+  -kind deployments,services      restrict to these kinds
+  -namespace monitoring,default   restrict to these namespaces
 
 timeline:
   -last 10                        how many snapshots to include
@@ -73,6 +75,7 @@ examples:
   kubediff diff snap-minikube-old.json snap-minikube-new.json
   kubediff diff -md > report.md
   kubediff timeline -last 5
+  kubediff diff -namespace monitoring -kind deployments
 `
 
 func main() {
@@ -107,8 +110,10 @@ func main() {
 	case "diff":
 		fs := flag.NewFlagSet("diff", flag.ExitOnError)
 		mdFlag := fs.Bool("md", false, "render as markdown instead of terminal")
+		kindFlag := fs.String("kind", "", "comma-separated kinds to include (default: all)")
+		nsFlag := fs.String("namespace", "", "comma-separated namespaces to include (default: all)")
 		fs.Parse(os.Args[2:])
-		if err := runDiff(fs.Args(), *mdFlag); err != nil {
+		if err := runDiff(fs.Args(), *mdFlag, *kindFlag, *nsFlag); err != nil {
 			fmt.Fprintf(os.Stderr, "%serror:%s %v\n", colRed, colReset, err)
 			os.Exit(1)
 		}
@@ -209,7 +214,7 @@ func runSnapshot(args []string, kindsFlag, outFlag, excludeFlag string) error {
 	return nil
 }
 
-func runDiff(args []string, asMarkdown bool) error {
+func runDiff(args []string, asMarkdown bool, kindFlag, nsFlag string) error {
 	var oldPath, newPath string
 
 	switch len(args) {
@@ -234,7 +239,12 @@ func runDiff(args []string, asMarkdown bool) error {
 		return err
 	}
 
-	report := diff.Diff(oldSnap, newSnap)
+	filter, err := buildFilter(kindFlag, nsFlag)
+	if err != nil {
+		return err
+	}
+
+	report := diff.Diff(oldSnap, newSnap, filter)
 
 	if asMarkdown {
 		fmt.Print(report.RenderMarkdown())
@@ -246,6 +256,23 @@ func runDiff(args []string, asMarkdown bool) error {
 		os.Exit(1)
 	}
 	return nil
+}
+
+// buildFilter turns the comma-separated flags into a diff.Filter.
+// Unknown kinds fail early with the list of supported kinds.
+func buildFilter(kindFlag, nsFlag string) (diff.Filter, error) {
+	var f diff.Filter
+	if kindFlag != "" {
+		names := strings.Split(kindFlag, ",")
+		if _, err := kube.KindsByName(names); err != nil {
+			return f, err
+		}
+		f.Kinds = names
+	}
+	if nsFlag != "" {
+		f.Namespaces = strings.Split(nsFlag, ",")
+	}
+	return f, nil
 }
 
 // runTimeline prints an overview table across the n newest snapshots

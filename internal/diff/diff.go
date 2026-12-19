@@ -97,10 +97,58 @@ func (r Report) ContextMismatch() bool {
 	return r.OldContext != r.NewContext
 }
 
+// Filter narrows a diff to selected kinds and namespaces. An empty
+// field means "no restriction in that dimension".
+type Filter struct {
+	Kinds      []string // e.g. ["deployments", "services"]
+	Namespaces []string // e.g. ["monitoring"]
+}
+
+// allows reports whether an object passes a namespace restriction.
+// Cluster-scoped objects (empty namespace) never match a namespace
+// filter — they only show up when no filter is set.
+func (f Filter) allows(ns string) bool {
+	if len(f.Namespaces) == 0 {
+		return true
+	}
+	for _, n := range f.Namespaces {
+		if n == ns {
+			return true
+		}
+	}
+	return false
+}
+
+func (f Filter) allowsKind(kind string) bool {
+	if len(f.Kinds) == 0 {
+		return true
+	}
+	for _, k := range f.Kinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// filterDigests keeps only objects in the allowed namespaces.
+func filterDigests(digests []snapshot.ObjectDigest, f Filter) []snapshot.ObjectDigest {
+	if len(f.Namespaces) == 0 {
+		return digests
+	}
+	out := make([]snapshot.ObjectDigest, 0, len(digests))
+	for _, d := range digests {
+		if f.allows(d.Namespace) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // Diff computes old against new. Matching happens per kind, keyed by
 // namespace/name; objects present in only one side are added/removed,
 // present-in-both pairs get a recursive field walk.
-func Diff(old, new *snapshot.Snapshot) *Report {
+func Diff(old, new *snapshot.Snapshot, filter Filter) *Report {
 	rep := &Report{
 		OldContext: old.Context,
 		NewContext: new.Context,
@@ -111,10 +159,14 @@ func Diff(old, new *snapshot.Snapshot) *Report {
 	// Union of kinds, sorted for stable output.
 	kindSet := map[string]struct{}{}
 	for kind := range old.Resources {
-		kindSet[kind] = struct{}{}
+		if filter.allowsKind(kind) {
+			kindSet[kind] = struct{}{}
+		}
 	}
 	for kind := range new.Resources {
-		kindSet[kind] = struct{}{}
+		if filter.allowsKind(kind) {
+			kindSet[kind] = struct{}{}
+		}
 	}
 	kinds := make([]string, 0, len(kindSet))
 	for kind := range kindSet {
@@ -125,8 +177,8 @@ func Diff(old, new *snapshot.Snapshot) *Report {
 	for _, kind := range kinds {
 		result := KindResult{Kind: kind}
 
-		oldObjs := indexBy(old.Resources[kind])
-		newObjs := indexBy(new.Resources[kind])
+		oldObjs := indexBy(filterDigests(old.Resources[kind], filter))
+		newObjs := indexBy(filterDigests(new.Resources[kind], filter))
 
 		// Removed: in old, gone in new.
 		for id, obj := range oldObjs {
@@ -176,10 +228,11 @@ func indexBy(digests []snapshot.ObjectDigest) map[string]snapshot.ObjectDigest {
 }
 
 // Walk recursively compares two normalized object bodies and collects
-// leaf-level field changes with dot-joined paths. Map keys are sorted
-// so the output order is deterministic. Slices are compared wholesale:
-// element-wise diffs of, say, container lists are noise more often
-// than signal — one "spec.containers" entry beats 12 fragmented lines.
+// leaf-level field changes with dot-joined paths.
+// Map keys are sorted so the output order is deterministic.
+// Slices whose elements are named maps are matched by name and walked
+// per element; all other slices are compared wholesale — one
+// "spec.containers" entry beats 12 fragmented lines.
 func Walk(path string, old, new map[string]interface{}) []FieldChange {
 	var changes []FieldChange
 
@@ -226,12 +279,19 @@ func compareValues(path string, oldVal, newVal interface{}) []FieldChange {
 		return Walk(path, oldMap, newMap)
 	}
 
-	// Slices: single change entry, values rendered wholesale.
-	_, oldIsSlice := oldVal.([]interface{})
-	_, newIsSlice := newVal.([]interface{})
+	// Slices: slices of named maps (containers, env, ports, volumeMounts,
+	// ...) are matched by their "name" field and compared per element.
+	// Everything else falls back to a wholesale comparison.
+	oldSlice, oldIsSlice := oldVal.([]interface{})
+	newSlice, newIsSlice := newVal.([]interface{})
 	if oldIsSlice || newIsSlice {
 		if equalInterface(oldVal, newVal) {
 			return nil
+		}
+		if oldIsSlice && newIsSlice {
+			if changes, ok := compareNamedSlices(path, oldSlice, newSlice); ok {
+				return changes
+			}
 		}
 		return []FieldChange{{Path: path, Old: oldVal, New: newVal}}
 	}
@@ -241,6 +301,74 @@ func compareValues(path string, oldVal, newVal interface{}) []FieldChange {
 		return nil
 	}
 	return []FieldChange{{Path: path, Old: oldVal, New: newVal}}
+}
+
+// nameIndexed keys a slice by its elements' "name" field. It only
+// succeeds if every element is a map with a unique, non-empty name —
+// otherwise the slice has no reliable identity and must be compared
+// wholesale.
+func nameIndexed(items []interface{}) (map[string]map[string]interface{}, bool) {
+	out := make(map[string]map[string]interface{}, len(items))
+	for _, item := range items {
+		m, ok := item.(map[string]interface{})
+		if !ok {
+			return nil, false
+		}
+		name, _ := m["name"].(string)
+		if name == "" {
+			return nil, false
+		}
+		if _, dup := out[name]; dup {
+			return nil, false
+		}
+		out[name] = m
+	}
+	return out, true
+}
+
+// compareNamedSlices diffs two name-indexed slices element by element.
+// Elements present on one side only are reported as one added/removed
+// entry each (mirroring how whole objects are reported); elements
+// present in both are walked recursively. The bool is false when the
+// slices are not reliably name-indexed, so the caller can fall back.
+func compareNamedSlices(path string, oldSlice, newSlice []interface{}) ([]FieldChange, bool) {
+	oldBy, ok := nameIndexed(oldSlice)
+	if !ok {
+		return nil, false
+	}
+	newBy, ok := nameIndexed(newSlice)
+	if !ok {
+		return nil, false
+	}
+
+	nameSet := make(map[string]struct{}, len(oldBy)+len(newBy))
+	for name := range oldBy {
+		nameSet[name] = struct{}{}
+	}
+	for name := range newBy {
+		nameSet[name] = struct{}{}
+	}
+	names := make([]string, 0, len(nameSet))
+	for name := range nameSet {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	var changes []FieldChange
+	for _, name := range names {
+		child := path + "[" + name + "]"
+		oldObj, inOld := oldBy[name]
+		newObj, inNew := newBy[name]
+		switch {
+		case !inOld:
+			changes = append(changes, FieldChange{Path: child, New: newObj})
+		case !inNew:
+			changes = append(changes, FieldChange{Path: child, Old: oldObj})
+		default:
+			changes = append(changes, Walk(child, oldObj, newObj)...)
+		}
+	}
+	return changes, true
 }
 
 // equalInterface compares two decoded JSON values. Type dispatch

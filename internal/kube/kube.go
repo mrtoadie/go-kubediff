@@ -25,6 +25,7 @@ type Kind struct {
 // Secrets are deliberately excluded: snapshot files must be safe to
 // keep in caches (or even git repos) without leaking credentials.
 var defaultKinds = []Kind{
+	{"namespaces", schema.GroupVersionResource{Group: "", Version: "v1", Resource: "namespaces"}},
 	{"deployments", schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}},
 	{"statefulsets", schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "statefulsets"}},
 	{"daemonsets", schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"}},
