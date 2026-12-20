@@ -64,6 +64,10 @@ With no arguments, `kubediff diff` picks the two newest snapshots of the **same 
 
 **Secrets are deliberately not captured.** Snapshot files are meant to be harmless — keep them in a cache directory, commit them to a repo, paste them into an issue. Excluding secrets keeps every one of those scenarios safe by default.
 
+## Documentation
+
+📖 **Wiki:** [Usage](https://github.com/mrtoadie/go-kubediff/wiki/Usage) · [Diffing](https://github.com/mrtoadie/go-kubediff/wiki/Diffing) · [Safety](https://github.com/mrtoadie/go-kubediff/wiki/Safety)
+
 ## Install
 
 ### Arch Linux (AUR)
@@ -126,19 +130,9 @@ Everything stays on your machine:
 - **Read-only by design** — go-kubediff talks to the Kubernetes API with `get`/`list` requests only. It never creates, patches or deletes any resource.
 - **Local storage only** — snapshots are written to your working directory as `JSON` and `Markdown`. Nothing is sent anywhere: no telemetry, no analytics, no phone-home, no cloud. The only network traffic is the conversation with your kube-apiserver.
 
-## Roadmap
-
-- [x] `kubediff diff` — field-precise diff with added/removed/changed
-- [x] Timeline command and `-md` rendering
-- [x] `-exclude` namespace filter
-- [x] Release workflow (linux/amd64 + arm64) and AUR package
-- [x] Named-slice diff (containers, env, volumeMounts per element)
-- [x] `namespaces` as a captured kind
-- [x] `diff -kind` / `diff -namespace` filters
-
 ## Part of the family
 
-kubediff shares look, palette and structure with [go-clustercheck](https://github.com/mrtoadie/go-clustercheck), [go-check-cert](https://github.com/mrtoadie/go-check-cert), [go-velero-manager](https://github.com/mrtoadie/go-velero-manager) and [kubecontext](https://github.com/mrtoadie/go-kubecontext-switcher) — more at [mrtoadie.github.io](https://mrtoadie.github.io).
+Part of the [**kube-tools**](https://mrtoadie.github.io/kube-tools/) collection — kubediff shares look, palette and structure with [go-clustercheck](https://github.com/mrtoadie/go-clustercheck), [go-check-cert](https://github.com/mrtoadie/go-check-cert), [go-velero-manager](https://github.com/mrtoadie/go-velero-manager) and [kubecontext](https://github.com/mrtoadie/go-kubecontext-switcher) — more at [mrtoadie.github.io](https://mrtoadie.github.io).
 
 ## License
 
