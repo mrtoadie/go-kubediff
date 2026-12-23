@@ -18,9 +18,10 @@ Built in the same spirit as [go-clustercheck](https://github.com/mrtoadie/go-clu
 ## What it does
 
 ```bash
-kubediff snapshot                                    # capture all resources → JSON + Markdown, current dir
+kubediff snapshot                                    # capture all resources → JSON + Markdown
 kubediff snapshot -kinds deployments,services        # capture a subset
 kubediff diff                                        # compare the two newest snapshots
+kubediff diff -html                                  # write a standalone HTML report
 kubediff timeline                                    # object counts across your snapshots
 ```
 
@@ -31,8 +32,23 @@ snap-minikube-20261130-221500.json   # normalized data, diff material
 snap-minikube-20261130-221500.md     # human-readable inventory report
 ```
 
+Everything is stored per cluster context:
+
+```
+~/kubetools/kubediff/
+└── minikube/
+    ├── snap-minikube-20261130-221500.json
+    ├── snap-minikube-20261130-221500.md
+    ├── snap-minikube-20261201-090000.json
+    ├── snap-minikube-20261201-090000.md
+    └── report-minikube-20261201-090012.html
+```
+
+The directory is created on first write; override the root with `$KUBEDIFF_HOME`.
+
 - The **JSON** file is the machine-readable capture — normalized, stable field order, ready for `kubediff diff`.
-- The **Markdown** file is a clean inventory report: one section per kind, each object listed by namespace and name. Drop it straight into a GitHub wiki, Obsidian vault or incident log.
+- The **Markdown** file is a clean inventory report: one section per kind, each object listed by namespace and name.
+- The **HTML** report is a self-contained page (inline CSS, no JavaScript, no external assets) with one card per kind, green/red/blue rows for added/removed/changed and collapsible field-level diffs.
 
 ### Normalization — the part that makes diffs useful
 
@@ -52,7 +68,7 @@ The result: two snapshots of an untouched cluster diff to **zero changes**, and 
 - **Changed** — objects present in both, reported field by field with dot-joined paths (e.g. `spec.replicas: 2 -> 3`)
 - **Named slices** — slices whose elements are maps with a unique `name` (`containers`, `initContainers`, `env`, `volumeMounts`, …) are matched by name and walked per element, so a container image bump reads as `spec.template.spec.containers[web].image`. Everything else (e.g. `args`, `ports`) is compared wholesale — one entry beats twelve fragmented lines
 
-With no arguments, `kubediff diff` picks the two newest snapshots of the **same cluster context** in the current directory. Snapshots from different clusters can share a folder, but auto-selection never mixes them — and if you hand it two files from different contexts, it prints a warning before trusting the result.
+With no arguments, `kubediff diff` uses the two newest snapshots of the selected context (default: the context with the newest snapshot). Snapshots from different clusters live in separate directories and are never mixed — and if you hand it two files from different contexts, it prints a warning before trusting the result.
 
 `kubediff diff` exits non-zero when there are differences, so it drops straight into CI or a cron job.
 
@@ -62,7 +78,7 @@ With no arguments, `kubediff diff` picks the two newest snapshots of the **same 
 
 `namespaces` is cluster-scoped — it shows up in snapshots and diffs as an object with a bare name (no namespace prefix).
 
-**Secrets are deliberately not captured.** Snapshot files are meant to be harmless — keep them in a cache directory, commit them to a repo, paste them into an issue. Excluding secrets keeps every one of those scenarios safe by default.
+**Secrets are deliberately not captured.** Snapshot files are meant to be harmless — keep them around, commit them to a repo, paste them into an issue. Excluding secrets keeps every one of those scenarios safe by default.
 
 ## Documentation
 
@@ -95,12 +111,16 @@ kubediff snapshot                                      capture all default kinds
 kubediff snapshot -kinds deployments,services          capture a subset
 kubediff snapshot -exclude kube-system,kube-public     skip namespaces
 kubediff diff                                          compare the two newest snapshots
+kubediff diff -html                                    write HTML report into context dir
+kubediff diff -context minikube -md                    pick a context, render markdown
 kubediff diff old.json new.json                        compare two specific files
 kubediff diff -kind deployments -namespace monitoring  restrict the diff
-kubediff diff -md                                      render as Markdown
 kubediff timeline -last 5                              object counts over time
+kubediff timeline -context minikube                    timeline for one context
 kubediff -version                                      print version
 ```
+
+Storage root: `~/kubetools/kubediff/<context>/`, overridable via `$KUBEDIFF_HOME`.
 
 Output example:
 
@@ -111,24 +131,24 @@ collecting from context "minikube"...
   deployments:              8 objects
   services:                14 objects
 34 objects captured
-written: snap-minikube-20261130-221500.json + snap-minikube-20261130-221500.md
+written: /home/toadie/kubetools/kubediff/minikube/snap-minikube-20261130-221500.json
+       + /home/toadie/kubetools/kubediff/minikube/snap-minikube-20261130-221500.md
 ```
-
-The cluster context is part of the file name — snapshots from different clusters can live side by side in one directory.
 
 ## Design notes
 
 - **Dynamic client, no boilerplate.** One generic List call per kind through `k8s.io/client-go/dynamic` — no generated clients, no informers, no caches. Small code, one query per kind.
-- **Same kubeconfig rules as kubectl.** Honors `$KUBECONFIG` and the current context, so kubecontext and kubediff compose naturally: switch context, snapshot, switch back.
+- **Same kubeconfig rules as kubectl.** Honors `$KUBECONFIG` and the current context, so tooling composes naturally: switch context, snapshot, switch back.
 - **Stable output.** Kinds sorted alphabetically, objects sorted by namespace/name — snapshots diff cleanly and reports read the same way every time.
 - **Filters happen before diffing.** `-kind` and `-namespace` narrow the object sets inside the diff, so added/removed/changed stay consistent. A cluster-scoped `namespaces` object passes a namespace filter when its own name matches (e.g. `-namespace test3` reports the namespace itself being deleted).
+- **Reports are static files.** The HTML renderer builds one document with inline CSS and escaped values (`html.EscapeString`) — no template runtime, no JavaScript, no external resources.
 
 ## 🛡️ Data Handling & Cluster Safety
 
 Everything stays on your machine:
 
 - **Read-only by design** — go-kubediff talks to the Kubernetes API with `get`/`list` requests only. It never creates, patches or deletes any resource.
-- **Local storage only** — snapshots are written to your working directory as `JSON` and `Markdown`. Nothing is sent anywhere: no telemetry, no analytics, no phone-home, no cloud. The only network traffic is the conversation with your kube-apiserver.
+- **Local storage only** — snapshots and reports are written to your local `~/kubetools/kubediff/` tree. Nothing is sent anywhere: no telemetry, no analytics, no phone-home, no cloud. The only network traffic is the conversation with your kube-apiserver.
 
 ## Part of the family
 

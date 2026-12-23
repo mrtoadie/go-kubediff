@@ -1,11 +1,15 @@
 // kubediff captures point-in-time snapshots of Kubernetes resources
 // and diffs them — answering "what changed in my cluster?".
 //
+// Storage: snapshots (JSON + Markdown) and HTML diff reports live
+// per cluster context under ~/kubetools/kubediff/<context>/.
+// The root can be overridden with $KUBEDIFF_HOME.
+//
 // Usage:
 //
-//	kubediff snapshot [-kinds deployments,services] [-out file]
-//	kubediff diff [old.json new.json] [-md]
-//	kubediff timeline [-last 10]
+//	kubediff snapshot [flags]
+//	kubediff diff [-context name] [-md|-html] [old.json new.json]
+//	kubediff timeline [-context name] [-last 10]
 package main
 
 import (
@@ -41,6 +45,10 @@ const usage = `kubediff — what changed in my cluster?
 
 Take snapshots of your cluster, diff them, see what drifted.
 
+storage:
+  snapshots (JSON + Markdown) and HTML reports live per cluster context in
+  ~/kubetools/kubediff/<context>/ — override the root with $KUBEDIFF_HOME
+
 usage:
   kubediff snapshot [flags]        capture all resources (JSON + Markdown)
   kubediff diff [old new] [flags]  compare two snapshots, field-precise
@@ -51,19 +59,24 @@ snapshot:
   -kinds deployments,services     comma list; default: all supported
   -exclude kube-system,kube-public comma list of namespaces to skip;
                                     recorded in the snapshot header
-  -out file                       custom output path (default: cwd,
+  -out file                       custom output path (default: context dir,
                                   snap-<context>-<timestamp>.json/.md)
 
 diff:
   with no arguments: compares the two newest snapshots of the same
-  cluster context in the current directory ("diff what changed last").
+  cluster context in its context directory ("diff what changed last").
   with two files: compares old against new, field by field.
   -md                             render as markdown instead of terminal
+  -html                           write a standalone HTML report into the
+                                  context directory, print its path
+  -context name                   pick a stored context (default: the one
+                                  with the newest snapshot)
   -kind deployments,services      restrict to these kinds
   -namespace monitoring,default   restrict to these namespaces
 
 timeline:
   -last 10                        how many snapshots to include
+  -context name                   pick a stored context
 
 daily driver:
   kubediff snapshot -exclude kube-system   # e.g. via cron or systemd timer
@@ -72,10 +85,11 @@ daily driver:
 examples:
   kubediff snapshot -kinds deployments,services
   kubediff snapshot -exclude kube-system,kube-public,kube-node-lease
-  kubediff diff snap-minikube-old.json snap-minikube-new.json
-  kubediff diff -md > report.md
-  kubediff timeline -last 5
+  kubediff diff
+  kubediff diff -context minikube -md > report.md
+  kubediff diff -html              # writes report-<context>-<timestamp>.html
   kubediff diff -namespace monitoring -kind deployments
+  kubediff timeline -last 5
 `
 
 func main() {
@@ -98,7 +112,7 @@ func main() {
 		kindsFlag := fs.String("kinds", "",
 			"comma-separated resource kinds (default: all supported)")
 		outFlag := fs.String("out", "",
-			"output file (default: snap-<context>-<timestamp>.json in the current directory)")
+			"output file (default: snap-<context>-<timestamp>.json in the context directory)")
 		excludeFlag := fs.String("exclude", "",
 			"comma-separated namespaces to skip (e.g. kube-system,kube-public)")
 		fs.Parse(os.Args[2:])
@@ -110,10 +124,15 @@ func main() {
 	case "diff":
 		fs := flag.NewFlagSet("diff", flag.ExitOnError)
 		mdFlag := fs.Bool("md", false, "render as markdown instead of terminal")
-		kindFlag := fs.String("kind", "", "comma-separated kinds to include (default: all)")
-		nsFlag := fs.String("namespace", "", "comma-separated namespaces to include (default: all)")
+		htmlFlag := fs.Bool("html", false, "write a standalone HTML report into the context directory")
+		kindFlag := fs.String("kind", "",
+			"comma-separated kinds to include (default: all)")
+		nsFlag := fs.String("namespace", "",
+			"comma-separated namespaces to include (default: all)")
+		ctxFlag := fs.String("context", "",
+			"stored context to read snapshots from (default: the newest)")
 		fs.Parse(os.Args[2:])
-		if err := runDiff(fs.Args(), *mdFlag, *kindFlag, *nsFlag); err != nil {
+		if err := runDiff(fs.Args(), *mdFlag, *htmlFlag, *kindFlag, *nsFlag, *ctxFlag); err != nil {
 			fmt.Fprintf(os.Stderr, "%serror:%s %v\n", colRed, colReset, err)
 			os.Exit(1)
 		}
@@ -121,8 +140,10 @@ func main() {
 	case "timeline":
 		fs := flag.NewFlagSet("timeline", flag.ExitOnError)
 		lastFlag := fs.Int("last", 10, "number of snapshots to include")
+		ctxFlag := fs.String("context", "",
+			"stored context to read snapshots from (default: the newest)")
 		fs.Parse(os.Args[2:])
-		if err := runTimeline(fs.Args(), *lastFlag); err != nil {
+		if err := runTimeline(fs.Args(), *lastFlag, *ctxFlag); err != nil {
 			fmt.Fprintf(os.Stderr, "%serror:%s %v\n", colRed, colReset, err)
 			os.Exit(1)
 		}
@@ -180,6 +201,18 @@ func runSnapshot(args []string, kindsFlag, outFlag, excludeFlag string) error {
 	base := snapshot.BaseName(snap.Context, snap.TakenAt)
 	jsonPath := snapshot.JSONPath(base)
 	mdPath := snapshot.MarkdownPath(base)
+	if outFlag != "" {
+		// Explicit output path wins; the Markdown file sits next to it.
+		jsonPath = outFlag
+		mdPath = strings.TrimSuffix(outFlag, filepath.Ext(outFlag)) + ".md"
+	} else {
+		dir, err := snapshot.ContextDir(snap.Context)
+		if err != nil {
+			return err
+		}
+		jsonPath = filepath.Join(dir, jsonPath)
+		mdPath = filepath.Join(dir, mdPath)
+	}
 
 	if err := snap.Write(jsonPath); err != nil {
 		return err
@@ -195,14 +228,7 @@ func runSnapshot(args []string, kindsFlag, outFlag, excludeFlag string) error {
 		total += len(objs)
 	}
 	sort.Strings(summaryKinds)
-	/*
-		for _, kind := range summaryKinds {
-			fmt.Printf("  %s%-28s%s %d objects\n",
-				colBlue, kind+":", colReset, len(resources[kind]))
-		}
-		fmt.Printf("%s%d objects captured%s\n", colGreen, total, colReset)
-		fmt.Printf("%swritten:%s %s + %s\n", colDim, colReset, jsonPath, mdPath)
-		return nil*/
+
 	// Summary with tabwriter-aligned columns.
 	tw := tabwriter.NewWriter(os.Stdout, 2, 4, 1, ' ', 0)
 	for _, kind := range summaryKinds {
@@ -214,16 +240,20 @@ func runSnapshot(args []string, kindsFlag, outFlag, excludeFlag string) error {
 	return nil
 }
 
-func runDiff(args []string, asMarkdown bool, kindFlag, nsFlag string) error {
+func runDiff(args []string, asMarkdown, asHTML bool, kindFlag, nsFlag, contextFlag string) error {
 	var oldPath, newPath string
 
 	switch len(args) {
 	case 2:
 		oldPath, newPath = args[0], args[1]
 	case 0:
-		files, err := latestSnapshots(".", 2)
+		dir, err := resolveContextDir(contextFlag)
 		if err != nil {
 			return fmt.Errorf("nothing to diff: %w — run `kubediff snapshot` first", err)
+		}
+		files, err := latestSnapshots(dir, 2)
+		if err != nil {
+			return fmt.Errorf("nothing to diff: %w", err)
 		}
 		oldPath, newPath = files[1], files[0] // newest is the new state
 	default:
@@ -246,9 +276,22 @@ func runDiff(args []string, asMarkdown bool, kindFlag, nsFlag string) error {
 
 	report := diff.Diff(oldSnap, newSnap, filter)
 
-	if asMarkdown {
+	switch {
+	case asMarkdown:
 		fmt.Print(report.RenderMarkdown())
-	} else {
+	case asHTML:
+		path, err := snapshot.ReportPath(newSnap.Context, time.Now())
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			return fmt.Errorf("create report dir: %w", err)
+		}
+		if err := os.WriteFile(path, []byte(report.RenderHTML()), 0o644); err != nil {
+			return fmt.Errorf("write report: %w", err)
+		}
+		fmt.Printf("%swritten:%s %s\n", colDim, colReset, path)
+	default:
 		fmt.Print(report.RenderTerminal())
 	}
 
@@ -256,6 +299,31 @@ func runDiff(args []string, asMarkdown bool, kindFlag, nsFlag string) error {
 		os.Exit(1)
 	}
 	return nil
+}
+
+// resolveContextDir returns the directory for the given context, or —
+// when no context is named — the directory whose snapshot is newest.
+func resolveContextDir(contextName string) (string, error) {
+	if contextName != "" {
+		return snapshot.ContextDir(contextName)
+	}
+	home, err := snapshot.HomeDir()
+	if err != nil {
+		return "", err
+	}
+	matches, err := filepath.Glob(filepath.Join(home, "*", "snap-*.json"))
+	if err != nil {
+		return "", err
+	}
+	if len(matches) == 0 {
+		return "", fmt.Errorf("no snapshots found in %s", home)
+	}
+	sort.Sort(sort.Reverse(sort.StringSlice(matches)))
+	newest, err := snapshot.Load(matches[0])
+	if err != nil {
+		return "", fmt.Errorf("newest snapshot unreadable: %w", err)
+	}
+	return snapshot.ContextDir(newest.Context)
 }
 
 // buildFilter turns the comma-separated flags into a diff.Filter.
@@ -276,8 +344,8 @@ func buildFilter(kindFlag, nsFlag string) (diff.Filter, error) {
 }
 
 // runTimeline prints an overview table across the n newest snapshots
-// of the same cluster context: object counts per kind plus totals.
-func runTimeline(args []string, last int) error {
+// of one cluster context: object counts per kind plus totals.
+func runTimeline(args []string, last int, contextFlag string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("unexpected argument %q (flags only) — see `kubediff help`", args[0])
 	}
@@ -285,9 +353,13 @@ func runTimeline(args []string, last int) error {
 		return fmt.Errorf("-last must be >= 1, got %d", last)
 	}
 
-	files, err := latestSnapshots(".", last)
+	dir, err := resolveContextDir(contextFlag)
 	if err != nil {
 		return fmt.Errorf("nothing to show: %w — run `kubediff snapshot` first", err)
+	}
+	files, err := latestSnapshots(dir, last)
+	if err != nil {
+		return fmt.Errorf("nothing to show: %w", err)
 	}
 	// oldest first, so the table reads left to right through time
 	sort.Strings(files)
@@ -317,44 +389,6 @@ func runTimeline(args []string, last int) error {
 		kinds = append(kinds, kind)
 	}
 	sort.Strings(kinds)
-	/*
-		// Column headers: time only, keeps the table narrow.
-		fmt.Println()
-		fmt.Printf("  %-28s", "")
-		for _, s := range snaps {
-			fmt.Printf("%s | ", s.TakenAt.Format("01-02 15:04"))
-		}
-		fmt.Println()
-
-		for _, kind := range kinds {
-			fmt.Printf("  %s%-28s%s", colBlue, kind, colReset)
-			for _, s := range snaps {
-				count := 0
-				if objs, ok := s.Resources[kind]; ok {
-					count = len(objs)
-				}
-				fmt.Printf("%-14s", fmt.Sprintf("%d", count))
-			}
-			fmt.Println()
-		}
-
-		// Totals row with delta between first and last column.
-		fmt.Printf("  %s%-28s%s", colBold, "total", colReset)
-		firstTotal, lastTotal := 0, 0
-		for i, s := range snaps {
-			total := 0
-			for _, objs := range s.Resources {
-				total += len(objs)
-			}
-			if i == 0 {
-				firstTotal = total
-			}
-			lastTotal = total
-			fmt.Printf("%-14s", fmt.Sprintf("%d", total))
-		}
-		fmt.Println()
-
-	*/
 
 	tw := tabwriter.NewWriter(os.Stdout, 2, 4, 3, ' ', 0)
 
@@ -366,7 +400,7 @@ func runTimeline(args []string, last int) error {
 	fmt.Fprintln(tw)
 
 	for _, kind := range kinds {
-		fmt.Fprintf(tw, "  %s\t", kind) // plain, no colBlue!
+		fmt.Fprintf(tw, "  %s\t", kind)
 		for _, s := range snaps {
 			count := 0
 			if objs, ok := s.Resources[kind]; ok {
@@ -377,7 +411,7 @@ func runTimeline(args []string, last int) error {
 		fmt.Fprintln(tw)
 	}
 
-	fmt.Fprintf(tw, "  total\t") // plain, no colBold!
+	fmt.Fprintf(tw, "  total\t")
 	firstTotal, lastTotal := 0, 0
 	for i, s := range snaps {
 		total := 0

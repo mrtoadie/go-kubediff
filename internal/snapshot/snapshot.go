@@ -203,3 +203,39 @@ func (s *Snapshot) WriteMarkdown(path string) error {
 	}
 	return nil
 }
+
+// HomeDir returns the kubediff storage root: $KUBEDIFF_HOME if set,
+// otherwise ~/kubetools/kubediff.
+func HomeDir() (string, error) {
+	if env := os.Getenv("KUBEDIFF_HOME"); env != "" {
+		return env, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("home directory: %w", err)
+	}
+	return filepath.Join(home, "kubetools", "kubediff"), nil
+}
+
+// ContextDir returns the per-context directory under the storage root.
+// Context names are sanitized the same way as the file names, so
+// "arn:aws:eks:eu-central-1:123:cluster/prod" becomes a safe folder.
+func ContextDir(context string) (string, error) {
+	root, err := HomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(root, sanitizeContext(context)), nil
+}
+
+// ReportPath returns the path for an HTML diff report in the context
+// directory, e.g. ~/kubetools/kubediff/minikube/report-minikube-20261221-220355.html
+func ReportPath(context string, at time.Time) (string, error) {
+	dir, err := ContextDir(context)
+	if err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("report-%s-%s.html",
+		sanitizeContext(context), at.Format("20060102-150405"))
+	return filepath.Join(dir, name), nil
+}
