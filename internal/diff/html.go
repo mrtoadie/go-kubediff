@@ -97,6 +97,22 @@ const htmlHead = `<!DOCTYPE html>
   }
   .empty { color: var(--green); font-size: 15px; }
   footer { margin-top: 32px; color: var(--dim); font-size: 12px; text-align: center; }
+  .tl-scroll { overflow-x: auto; }
+  .tl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  .tl th, .tl td {
+    padding: 6px 14px;
+    text-align: right;
+    white-space: nowrap;
+    border-bottom: 1px solid rgba(48, 54, 61, 0.6);
+  }
+  .tl thead th { color: var(--dim); font-weight: 600; }
+  .tl .tl-kind { text-align: left; color: var(--text); }
+  .tl-total td { font-weight: 700; border-bottom: none; color: var(--text); }
+  .tl-total .tl-kind { color: var(--accent); }
 </style>
 </head>
 <body>

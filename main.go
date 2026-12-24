@@ -1,15 +1,15 @@
 // kubediff captures point-in-time snapshots of Kubernetes resources
 // and diffs them — answering "what changed in my cluster?".
 //
-// Storage: snapshots (JSON + Markdown) and HTML diff reports live
-// per cluster context under ~/kubetools/kubediff/<context>/.
+// Storage: snapshots (JSON + Markdown) and HTML reports live per
+// cluster context under ~/kubetools/kubediff/<context>/.
 // The root can be overridden with $KUBEDIFF_HOME.
 //
 // Usage:
 //
 //	kubediff snapshot [flags]
-//	kubediff diff [-context name] [-md|-html] [old.json new.json]
-//	kubediff timeline [-context name] [-last 10]
+//	kubediff diff [-context name] [-md|-html] [-open] [old.json new.json]
+//	kubediff timeline [-context name] [-last 10] [-html] [-open]
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -69,6 +70,7 @@ diff:
   -md                             render as markdown instead of terminal
   -html                           write a standalone HTML report into the
                                   context directory, print its path
+  -open                           open the HTML output in the browser
   -context name                   pick a stored context (default: the one
                                   with the newest snapshot)
   -kind deployments,services      restrict to these kinds
@@ -77,6 +79,13 @@ diff:
 timeline:
   -last 10                        how many snapshots to include
   -context name                   pick a stored context
+  -html                           write a standalone HTML timeline into the
+                                  context directory
+  -open                           open the HTML output in the browser
+
+environment:
+  KUBEDIFF_HOME   storage root (default: ~/kubetools/kubediff)
+  KUBEDIFF_OPEN   set to 1 to open HTML output in the browser by default
 
 daily driver:
   kubediff snapshot -exclude kube-system   # e.g. via cron or systemd timer
@@ -87,9 +96,12 @@ examples:
   kubediff snapshot -exclude kube-system,kube-public,kube-node-lease
   kubediff diff
   kubediff diff -context minikube -md > report.md
-  kubediff diff -html              # writes report-<context>-<timestamp>.html
+  kubediff diff -html -open        # writes report-<context>-<timestamp>.html
   kubediff diff -namespace monitoring -kind deployments
   kubediff timeline -last 5
+  kubediff timeline -html -open    # writes timeline-<context>-<timestamp>.html
+
+https://github.com/mrtoadie/go-kubediff
 `
 
 func main() {
@@ -125,6 +137,7 @@ func main() {
 		fs := flag.NewFlagSet("diff", flag.ExitOnError)
 		mdFlag := fs.Bool("md", false, "render as markdown instead of terminal")
 		htmlFlag := fs.Bool("html", false, "write a standalone HTML report into the context directory")
+		openFlag := fs.Bool("open", false, "open the HTML output in the browser")
 		kindFlag := fs.String("kind", "",
 			"comma-separated kinds to include (default: all)")
 		nsFlag := fs.String("namespace", "",
@@ -132,7 +145,7 @@ func main() {
 		ctxFlag := fs.String("context", "",
 			"stored context to read snapshots from (default: the newest)")
 		fs.Parse(os.Args[2:])
-		if err := runDiff(fs.Args(), *mdFlag, *htmlFlag, *kindFlag, *nsFlag, *ctxFlag); err != nil {
+		if err := runDiff(fs.Args(), *mdFlag, *htmlFlag, *openFlag, *kindFlag, *nsFlag, *ctxFlag); err != nil {
 			fmt.Fprintf(os.Stderr, "%serror:%s %v\n", colRed, colReset, err)
 			os.Exit(1)
 		}
@@ -142,8 +155,10 @@ func main() {
 		lastFlag := fs.Int("last", 10, "number of snapshots to include")
 		ctxFlag := fs.String("context", "",
 			"stored context to read snapshots from (default: the newest)")
+		htmlFlag := fs.Bool("html", false, "write a standalone HTML timeline into the context directory")
+		openFlag := fs.Bool("open", false, "open the HTML output in the browser")
 		fs.Parse(os.Args[2:])
-		if err := runTimeline(fs.Args(), *lastFlag, *ctxFlag); err != nil {
+		if err := runTimeline(fs.Args(), *lastFlag, *ctxFlag, *htmlFlag, *openFlag); err != nil {
 			fmt.Fprintf(os.Stderr, "%serror:%s %v\n", colRed, colReset, err)
 			os.Exit(1)
 		}
@@ -240,7 +255,7 @@ func runSnapshot(args []string, kindsFlag, outFlag, excludeFlag string) error {
 	return nil
 }
 
-func runDiff(args []string, asMarkdown, asHTML bool, kindFlag, nsFlag, contextFlag string) error {
+func runDiff(args []string, asMarkdown, asHTML, openFlag bool, kindFlag, nsFlag, contextFlag string) error {
 	var oldPath, newPath string
 
 	switch len(args) {
@@ -255,7 +270,11 @@ func runDiff(args []string, asMarkdown, asHTML bool, kindFlag, nsFlag, contextFl
 		if err != nil {
 			return fmt.Errorf("nothing to diff: %w", err)
 		}
-		oldPath, newPath = files[1], files[0] // newest is the new state
+		if len(files) < 2 {
+			return fmt.Errorf("nothing to diff: found %d snapshot(s) in %s, need 2 — run `kubediff snapshot` again",
+				len(files), dir)
+		}
+		oldPath, newPath = files[1], files[0]
 	default:
 		return fmt.Errorf("diff takes exactly two snapshot files (or none for the latest two) — see `kubediff help`")
 	}
@@ -284,11 +303,8 @@ func runDiff(args []string, asMarkdown, asHTML bool, kindFlag, nsFlag, contextFl
 		if err != nil {
 			return err
 		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return fmt.Errorf("create report dir: %w", err)
-		}
-		if err := os.WriteFile(path, []byte(report.RenderHTML()), 0o644); err != nil {
-			return fmt.Errorf("write report: %w", err)
+		if err := writeFileAndOpen(path, report.RenderHTML(), openFlag); err != nil {
+			return err
 		}
 		fmt.Printf("%swritten:%s %s\n", colDim, colReset, path)
 	default:
@@ -344,8 +360,10 @@ func buildFilter(kindFlag, nsFlag string) (diff.Filter, error) {
 }
 
 // runTimeline prints an overview table across the n newest snapshots
-// of one cluster context: object counts per kind plus totals.
-func runTimeline(args []string, last int, contextFlag string) error {
+// of one cluster context: object counts per kind plus totals. With
+// -html the same data is also written as a standalone HTML page into
+// the context directory.
+func runTimeline(args []string, last int, contextFlag string, asHTML, openFlag bool) error {
 	if len(args) > 0 {
 		return fmt.Errorf("unexpected argument %q (flags only) — see `kubediff help`", args[0])
 	}
@@ -440,13 +458,23 @@ func runTimeline(args []string, last int, contextFlag string) error {
 			colGreen, snaps[0].TakenAt.Format("Jan _2 | 15:04"), colReset)
 	}
 
+	if asHTML {
+		path, err := snapshot.TimelinePath(snaps[0].Context, time.Now())
+		if err != nil {
+			return err
+		}
+		if err := writeFileAndOpen(path, diff.RenderTimelineHTML(snaps), openFlag); err != nil {
+			return err
+		}
+		fmt.Printf("\n%swritten:%s %s\n", colDim, colReset, path)
+	}
+
 	return nil
 }
 
-// latestSnapshots returns the n newest snapshots in dir that share the
-// SAME cluster context as the newest one. A bare `kubediff diff` must
-// never silently compare minikube against winterfell — mixing contexts
-// is allowed in the directory, but the auto-selection stays consistent.
+// latestSnapshots returns up to n newest snapshots in dir that share the
+// SAME cluster context as the newest one. Fewer than n is not an error —
+// callers decide whether they need a minimum (diff needs 2, timeline 1).
 func latestSnapshots(dir string, n int) ([]string, error) {
 	matches, err := filepath.Glob(filepath.Join(dir, "snap-*.json"))
 	if err != nil {
@@ -472,10 +500,40 @@ func latestSnapshots(dir string, n int) ([]string, error) {
 			same = append(same, m)
 		}
 	}
-	if len(same) < n {
-		return nil, fmt.Errorf(
-			"found %d snapshot(s) for context %q in %s, need %d",
-			len(same), refSnap.Context, dir, n)
+	if len(same) > n {
+		same = same[:n]
 	}
-	return same[:n], nil
+	return same, nil
+}
+
+// openRequested is true when -open or $KUBEDIFF_OPEN asks for a browser.
+func openRequested(flagOpen bool) bool {
+	if flagOpen {
+		return true
+	}
+	switch os.Getenv("KUBEDIFF_OPEN") {
+	case "1", "true", "yes":
+		return true
+	}
+	return false
+}
+
+// writeFileAndOpen writes data to path (creating parent dirs) and,
+// when asked, opens it with xdg-open. A missing xdg-open is a warning,
+// not an error — the file is written either way.
+func writeFileAndOpen(path, data string, open bool) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create report dir: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
+		return fmt.Errorf("write report: %w", err)
+	}
+	if !openRequested(open) {
+		return nil
+	}
+	cmd := exec.Command("xdg-open", path)
+	if err := cmd.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "%swarning:%s could not open %s: %v\n", colRed, colReset, path, err)
+	}
+	return nil
 }

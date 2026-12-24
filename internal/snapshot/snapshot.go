@@ -239,3 +239,15 @@ func ReportPath(context string, at time.Time) (string, error) {
 		sanitizeContext(context), at.Format("20060102-150405"))
 	return filepath.Join(dir, name), nil
 }
+
+// TimelinePath returns the path for an HTML timeline in the context
+// directory, e.g. ~/kubetools/kubediff/minikube/timeline-minikube-20261221-220355.html
+func TimelinePath(context string, at time.Time) (string, error) {
+	dir, err := ContextDir(context)
+	if err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("timeline-%s-%s.html",
+		sanitizeContext(context), at.Format("20060102-150405"))
+	return filepath.Join(dir, name), nil
+}
