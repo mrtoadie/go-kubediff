@@ -413,7 +413,7 @@ func runTimeline(args []string, last int, contextFlag string, asHTML, openFlag b
 	// Header row: empty corner cell + one column per snapshot.
 	fmt.Fprintf(tw, "  \t")
 	for _, s := range snaps {
-		fmt.Fprintf(tw, "%s\t", s.TakenAt.Format("Jan _2 | 15:04"))
+		fmt.Fprintf(tw, "%s\t", s.TakenAt.Format("Jan _2 15:04"))
 	}
 	fmt.Fprintln(tw)
 

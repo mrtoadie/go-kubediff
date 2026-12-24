@@ -4,7 +4,6 @@
     <img src="assets/img/header.svg" alt="kube-tools — kube-diff" >
 
 [![Go Version](https://img.shields.io/badge/go-%3E%3D1.21-00ADD8?style=flat-square&logo=go&logoColor=white)](https://go.dev/) [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE) [![Release](https://img.shields.io/github/v/release/mrtoadie/go-kubediff?include_prereleases&style=flat-square&logo=github&logoColor=white)](https://github.com/mrtoadie/go-kubediff/releases) ![Platform](https://img.shields.io/badge/platform-linux%20amd64%20%7C%20arm64-blue?style=flat-square&logo=linux&logoColor=white) [![Downloads](https://img.shields.io/github/downloads/mrtoadie/go-kubediff/total?style=flat-square&logo=github&logoColor=white)](https://github.com/mrtoadie/go-kubediff/releases) [![AUR](https://img.shields.io/aur/version/kubediff?style=flat-square&logo=AUR&logoColor=white)](https://aur.archlinux.org/packages/kubediff)
-[![Last release](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmrtoadie%2Fgo-kubediff%2Fbadges%2Fbadge.json&style=flat-square&logo=github)](https://github.com/mrtoadie/go-kubediff/releases)
 
 **A growing collection of lightweight, terminal-first CLI tools for Kubernetes operators — built and battle-tested on a real homelab cluster.**
 
@@ -24,6 +23,7 @@ kubediff snapshot -kinds deployments,services        # capture a subset
 kubediff diff                                        # compare the two newest snapshots
 kubediff diff -html                                  # write a standalone HTML report
 kubediff timeline                                    # object counts across your snapshots
+kubediff timeline -html                              # the same as an HTML page
 ```
 
 Each `snapshot` run produces two files with a shared stem:
@@ -42,14 +42,15 @@ Everything is stored per cluster context:
     ├── snap-minikube-20261130-221500.md
     ├── snap-minikube-20261201-090000.json
     ├── snap-minikube-20261201-090000.md
-    └── report-minikube-20261201-090012.html
+    ├── report-minikube-20261201-090012.html
+    └── timeline-minikube-20261224-101500.html
 ```
 
 The directory is created on first write; override the root with `$KUBEDIFF_HOME`.
 
 - The **JSON** file is the machine-readable capture — normalized, stable field order, ready for `kubediff diff`.
 - The **Markdown** file is a clean inventory report: one section per kind, each object listed by namespace and name.
-- The **HTML** report is a self-contained page (inline CSS, no JavaScript, no external assets) with one card per kind, green/red/blue rows for added/removed/changed and collapsible field-level diffs.
+- The **HTML** report is a self-contained page (inline CSS, no JavaScript, no external assets) with one card per kind, green/red/blue rows for added/removed/changed and collapsible field-level diffs. The timeline has the same look as a matrix of kinds × snapshots.
 
 ### Normalization — the part that makes diffs useful
 
@@ -113,15 +114,17 @@ kubediff snapshot -kinds deployments,services          capture a subset
 kubediff snapshot -exclude kube-system,kube-public     skip namespaces
 kubediff diff                                          compare the two newest snapshots
 kubediff diff -html                                    write HTML report into context dir
+kubediff diff -html -open                              … and open it in the browser
 kubediff diff -context minikube -md                    pick a context, render markdown
 kubediff diff old.json new.json                        compare two specific files
 kubediff diff -kind deployments -namespace monitoring  restrict the diff
 kubediff timeline -last 5                              object counts over time
+kubediff timeline -html -open                          matrix as an HTML page
 kubediff timeline -context minikube                    timeline for one context
 kubediff -version                                      print version
 ```
 
-Storage root: `~/kubetools/kubediff/<context>/`, overridable via `$KUBEDIFF_HOME`.
+Storage root: `~/kubetools/kubediff/<context>/`, overridable via `$KUBEDIFF_HOME`. Set `$KUBEDIFF_OPEN=1` to open HTML output in the browser by default.
 
 Output example:
 
