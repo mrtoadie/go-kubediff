@@ -1,7 +1,7 @@
 # go-kubediff
 
 <div align="center">
-    <img src="assets/img/header.svg" alt="kube-tools — kube-diff" >
+    <img src="assets/img/header.svg" alt="kube-tools — kubediff">
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE) [![Release](https://img.shields.io/github/v/release/mrtoadie/go-kubediff?include_prereleases&style=flat-square&logo=github&logoColor=white)](https://github.com/mrtoadie/go-kubediff/releases) ![Platform](https://img.shields.io/badge/platform-linux%20amd64%20%7C%20arm64-blue?style=flat-square&logo=linux&logoColor=white) [![Downloads](https://img.shields.io/github/downloads/mrtoadie/go-kubediff/total?style=flat-square&logo=github&logoColor=white)](https://github.com/mrtoadie/go-kubediff/releases) [![AUR](https://img.shields.io/aur/version/kubediff?style=flat-square&logo=AUR&logoColor=white)](https://aur.archlinux.org/packages/kubediff) [![Last release](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmrtoadie%2Fgo-kubediff%2Fbadges%2Fbadge.json&style=flat-square&logo=github)](https://github.com/mrtoadie/go-kubediff/releases)
 
@@ -80,21 +80,6 @@ With no arguments, `kubediff diff` uses the two newest snapshots of the selected
 
 **Secrets are deliberately not captured.** Snapshot files are meant to be harmless — keep them around, commit them to a repo, paste them into an issue. Excluding secrets keeps every one of those scenarios safe by default.
 
-## Documentation
-
-**Wiki:** [Usage](https://github.com/mrtoadie/go-kubediff/wiki/Usage) · [Diffing](https://github.com/mrtoadie/go-kubediff/wiki/Diffing) · [Safety](https://github.com/mrtoadie/go-kubediff/wiki/Safety)
-
-## Tested on
-
-Developed on **Arch Linux** with **k3s** and **minikube** as reference environments.
-
-| Platform | Notes |
-| --- | --- |
-| ![Arch Linux](https://img.shields.io/badge/Arch%20Linux-1793D1?style=flat-square&logo=archlinux&logoColor=white) | Primary development environment (x86_64) |
-| ![minikube](https://img.shields.io/badge/minikube-326CE5?style=flat-square&logo=kubernetes&logoColor=white) | Local single-node testing |
-| ![k3s](https://img.shields.io/badge/k3s-FFC61C?style=flat-square&logo=k3s&logoColor=black) | Multi-node Raspberry Pi 4 cluster |
-| ![Raspberry Pi OS](https://img.shields.io/badge/Raspberry%20Pi%20OS-A22846?style=flat-square&logo=raspberrypi&logoColor=white) | ARM64 / ARMv7 |
-
 ## Install
 
 ### Arch Linux (AUR)
@@ -148,6 +133,21 @@ written: /home/toadie/kubetools/kubediff/minikube/snap-minikube-20261130-221500.
        + /home/toadie/kubetools/kubediff/minikube/snap-minikube-20261130-221500.md
 ```
 
+## Documentation
+
+**Wiki:** [Usage](https://github.com/mrtoadie/go-kubediff/wiki/Usage) · [Diffing](https://github.com/mrtoadie/go-kubediff/wiki/Diffing) · [Safety](https://github.com/mrtoadie/go-kubediff/wiki/Safety)
+
+## Tested on
+
+Developed on **Arch Linux** with **k3s** and **minikube** as reference environments.
+
+| Platform                                                                                                                       | Notes                                    |
+| ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------- |
+| ![Arch Linux](https://img.shields.io/badge/Arch%20Linux-1793D1?style=flat-square&logo=archlinux&logoColor=white)               | Primary development environment (x86_64) |
+| ![minikube](https://img.shields.io/badge/minikube-326CE5?style=flat-square&logo=kubernetes&logoColor=white)                    | Local single-node testing                |
+| ![k3s](https://img.shields.io/badge/k3s-FFC61C?style=flat-square&logo=k3s&logoColor=black)                                     | Multi-node Raspberry Pi 4 cluster        |
+| ![Raspberry Pi OS](https://img.shields.io/badge/Raspberry%20Pi%20OS-A22846?style=flat-square&logo=raspberrypi&logoColor=white) | ARM64 / ARMv7                            |
+
 ## Design notes
 
 - **Dynamic client, no boilerplate.** One generic List call per kind through `k8s.io/client-go/dynamic` — no generated clients, no informers, no caches. Small code, one query per kind.
@@ -165,7 +165,14 @@ Everything stays on your machine:
 
 ## Part of the family
 
-Part of the [**kube-tools**](https://mrtoadie.github.io/kube-tools/) collection — kubediff shares look, palette and structure with [go-clustercheck](https://github.com/mrtoadie/go-clustercheck), [go-check-cert](https://github.com/mrtoadie/go-check-cert), [go-velero-manager](https://github.com/mrtoadie/go-velero-manager) and [kubecontext](https://github.com/mrtoadie/go-kubecontext-switcher) — more at [mrtoadie.github.io](https://mrtoadie.github.io).
+Part of the [**kube-tools**](https://mrtoadie.github.io/kube-tools/) collection — same look, palette and structure.
+
+- [clustercheck](https://github.com/mrtoadie/go-clustercheck)
+- [kubecontext](https://github.com/mrtoadie/go-kubecontext-switcher)
+- [kubediff](https://github.com/mrtoadie/go-kubediff)
+- [velero-manager](https://github.com/mrtoadie/go-velero-manager)
+
+More at [mrtoadie.github.io](https://mrtoadie.github.io)
 
 ## License
 
