@@ -24,9 +24,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"go-kubediff/internal/diff"
-	"go-kubediff/internal/kube"
-	"go-kubediff/internal/snapshot"
+	"github.com/mrtoadie/go-kubediff/internal/diff"
+	"github.com/mrtoadie/go-kubediff/internal/kube"
+	"github.com/mrtoadie/go-kubediff/internal/snapshot"
 )
 
 var version = "dev" // overridden via -ldflags "-X main.version=..."

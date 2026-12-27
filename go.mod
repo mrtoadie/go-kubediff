@@ -1,4 +1,4 @@
-module go-kubediff
+module github.com/mrtoadie/go-kubediff
 
 go 1.27.4
 

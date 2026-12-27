@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"go-kubediff/internal/snapshot"
+	"github.com/mrtoadie/go-kubediff/internal/snapshot"
 )
 
 // FieldChange is one leaf-level difference inside an object.

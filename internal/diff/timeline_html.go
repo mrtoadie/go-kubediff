@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"go-kubediff/internal/snapshot"
+	"github.com/mrtoadie/go-kubediff/internal/snapshot"
 )
 
 // RenderTimelineHTML renders an object-count timeline across snapshots
